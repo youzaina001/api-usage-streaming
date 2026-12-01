@@ -181,14 +181,25 @@ def setup(source: KafkaPartition, storage: Storage, pipeline_id: str) -> Checkpo
     return storage.bind_checkpoint(pipeline_id, topic_id)
 
 
+def _require_checkpoint(storage: Storage, pipeline_id: str) -> Checkpoint:
+    checkpoint = storage.read_checkpoint(pipeline_id)
+    if checkpoint is None:
+        raise SourceGuardError("checkpoint is missing, run setup first")
+    return checkpoint
+
+
+def status(source: KafkaPartition, storage: Storage, pipeline_id: str) -> tuple[int, int]:
+    checkpoint = _require_checkpoint(storage, pipeline_id)
+    high = source.check(checkpoint.topic_id, checkpoint.next_offset)
+    return checkpoint.next_offset, high
+
+
 def consume(
     source: KafkaPartition, storage: Storage, pipeline_id: str, batch_size: int,
     until_high_watermark: bool, timeout: float | None,
 ) -> int:
     deadline = monotonic() + timeout if timeout is not None else None
-    checkpoint = storage.read_checkpoint(pipeline_id)
-    if checkpoint is None:
-        raise SourceGuardError("checkpoint is missing, run setup first")
+    checkpoint = _require_checkpoint(storage, pipeline_id)
     cursor, topic_id = checkpoint.next_offset, checkpoint.topic_id
     high = source.check(topic_id, cursor)
     target = high if until_high_watermark else None

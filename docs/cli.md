@@ -15,7 +15,7 @@ usage-stream [--broker HOST:PORT] [--topic NAME] [--pipeline NAME]
 | `--installer-dsn` | `USAGE_INSTALLER_DSN` | loopback `usage` database on `USAGE_POSTGRES_PORT` (default `15432`) as the `installer` role |
 | `--consumer-dsn` | `USAGE_CONSUMER_DSN` | loopback `usage` database on `USAGE_POSTGRES_PORT` (default `15432`) as the `usage_consumer` role |
 
-`USAGE_KAFKA_PORT` and `USAGE_POSTGRES_PORT` change both the Compose ports and the CLI's loopback defaults. Broker selection takes the first available value from `--broker`, `USAGE_BROKER`, and the loopback default. `setup` connects to PostgreSQL with the installer DSN and `consume` with the consumer DSN; `publish-fixture` and `backfill` talk only to Kafka. Keep the supplied demo credentials on loopback.
+`USAGE_KAFKA_PORT` and `USAGE_POSTGRES_PORT` change both the Compose ports and the CLI's loopback defaults. Broker selection takes the first available value from `--broker`, `USAGE_BROKER`, and the loopback default. `setup` connects to PostgreSQL with the installer DSN. `consume` and `status` use the consumer DSN. `publish-fixture` and `backfill` talk only to Kafka. Keep the supplied demo credentials on loopback.
 
 ## setup
 
@@ -24,6 +24,16 @@ uv run --locked usage-stream setup
 ```
 
 On a fresh database, creates the topic when missing. It then checks the topic configuration and binds the PostgreSQL checkpoint to the topic ID and partition; if an existing checkpoint points at a missing, replaced, or truncated topic, it exits 3. Running it again preserves a matching checkpoint.
+
+## status
+
+```bash
+uv run --locked usage-stream status
+```
+
+Reports the saved PostgreSQL next offset, the Kafka high watermark for partition 0, and their difference in offsets. For example, publishing the fixture immediately after setup produces `Next offset 0, high watermark 6, lag 6`. The two offsets are sampled in separate reads, so lag can change during active production or consumption.
+
+The command uses the same topic identity and offset bounds checks as `consume`. It exits 3 if the checkpoint is missing or the topic fails those checks. It only reads the checkpoint and Kafka metadata.
 
 ## publish-fixture
 
