@@ -8,7 +8,7 @@ import psycopg
 from confluent_kafka import KafkaException
 from psycopg.conninfo import make_conninfo
 
-from .consumer import IngestionTimeout, KafkaPartition, consume, setup
+from .consumer import IngestionTimeout, KafkaPartition, consume, setup, status
 from .source import (
     ArchiveError,
     PublicationUncertain,
@@ -49,6 +49,7 @@ def main() -> int:
     ))
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("setup")
+    commands.add_parser("status")
     commands.add_parser("publish-fixture")
     backfill_args = commands.add_parser("backfill")
     backfill_args.add_argument("--file", type=Path, required=True)
@@ -107,14 +108,19 @@ def main() -> int:
             try:
                 if args.command == "setup":
                     next_offset = setup(source, storage, args.pipeline).next_offset
+                    result = f"Next offset {next_offset}"
+                elif args.command == "status":
+                    next_offset, high = status(source, storage, args.pipeline)
+                    result = f"Next offset {next_offset}, high watermark {high}, lag {high - next_offset}"
                 else:
                     next_offset = consume(
                         source, storage, args.pipeline, args.batch_size,
                         args.until_high_watermark, args.timeout_seconds,
                     )
+                    result = f"Next offset {next_offset}"
             finally:
                 source.close()
-        print(f"Next offset {next_offset}")
+        print(result)
     except SourceGuardError as exc:
         print(f"Source guard: {exc}", file=sys.stderr)
         return 3
