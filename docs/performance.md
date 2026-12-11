@@ -1,6 +1,8 @@
 # Performance
 
-Throughput is measured, not asserted. The numbers below are documentation from one machine: they never gate CI, no timing threshold exists anywhere in the tests, and another machine will measure different values. The measurements come from the opt-in perf suite, which drives the same Compose stack and fixtures as the integration suite:
+These are local measurements on one machine with one Kafka partition. Consumption includes the PostgreSQL commit. Backfill ends when the validated records have been published to Kafka. Its higher rate excludes the consumer and the database. The recovery timings cover the entire 2,000 event workload, including the first 1,000 committed before termination.
+
+The CLI defaults to batches of 100. The consumption runs below use 1,000. CI has no timing thresholds. To repeat the opt-in measurements, use the same Compose stack and fixtures as the integration suite.
 
 ```bash
 docker compose --env-file /dev/null -p api-usage-it up -d --wait
@@ -19,7 +21,9 @@ Without `USAGE_TEST_PERF=1` the suite never runs: default runs do not collect it
 | Recovery clean run, 2,000 events | 2,000 | 1.38 | 1.31 to 1.62 | 1,453 events/s |
 | Recovery after a kill at the first commit | 2,000 | 1.73 | 1.69 to 1.89 | 1,154 events/s |
 
-The kill in the last row happens right after the first batch commits; the resumed process re-verifies and finishes the remaining 1,000 events, which adds about 0.36 seconds against the clean median. Two properties dominate these numbers. Consuming pays a roughly fixed half second per batch regardless of size, because each batch commits one transaction and performs its broker guard checks first; the per-event rate is flat between 10,000 and 50,000 events, and a one-off probe with the CLI's default batch of 100 spent more than 45 seconds on 10,000 events before its recording window ended, an order of magnitude below the batch-1,000 rates here. Publishing, which needs none of that, moves tens of thousands of rows per second. Every measured span also contains the fixed cost of one CLI process start, its connections, and the startup guards (about 0.44 seconds on this machine, the same arithmetic that gives the per-batch slope): it dominates the consume-1,000 and backfill-10,000 rows, and the backfill-100,000 span carries two of them because it publishes two archives.
+The restarted process checks the saved offset and finishes the remaining 1,000 events. The 1.73 s and 1.38 s medians are rounded independently. Their difference describes extra wall time for the whole run. The suite does not isolate restart latency.
+
+Two properties dominate these numbers. Consuming pays a roughly fixed half second per batch regardless of size, because each batch commits one transaction and performs its broker guard checks first; the per-event rate is flat between 10,000 and 50,000 events, and a one-off probe with the CLI's default batch of 100 spent more than 45 seconds on 10,000 events before its recording window ended, an order of magnitude below the batch-1,000 rates here. Publishing, which needs none of that, moves tens of thousands of rows per second. Every measured span also contains the fixed cost of one CLI process start, its connections, and the startup guards (about 0.44 seconds on this machine, the same arithmetic that gives the per-batch slope): it dominates the consume-1,000 and backfill-10,000 rows, and the backfill-100,000 span carries two of them because it publishes two archives.
 
 ![Throughput by scenario and size](benchmarks/throughput.svg)
 
