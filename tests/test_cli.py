@@ -135,3 +135,14 @@ def test_setup_uses_configured_postgres_port(
     monkeypatch.setattr(psycopg, "connect", connect)
     assert cli.main() == 5
     assert ports == [expected]
+
+
+@pytest.mark.parametrize("value", ["-1", "0", "101"])
+def test_status_recent_is_bounded_before_connecting(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], value: str,
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["usage-stream", "status", "--recent", value])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 2
+    assert "--recent must be between 1 and 100" in capsys.readouterr().err

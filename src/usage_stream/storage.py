@@ -52,6 +52,18 @@ class Storage:
         """, (pipeline_id,)).fetchone()
         return Checkpoint(*row) if row is not None else None
 
+    def recent_deliveries(
+        self, checkpoint: Checkpoint, limit: int,
+    ) -> list[tuple[int, Outcome, str | None]]:
+        """Show the last recorded deliveries below this checkpoint, even if a worker advances it."""
+        rows = self.conn.execute("""
+            SELECT "offset", outcome, reason
+            FROM ops.delivery
+            WHERE topic_id = %s AND partition = %s AND "offset" < %s
+            ORDER BY "offset" DESC LIMIT %s
+        """, (checkpoint.topic_id, checkpoint.partition, checkpoint.next_offset, limit)).fetchall()
+        return [(offset, outcome, reason) for offset, outcome, reason in reversed(rows)]
+
     def bind_checkpoint(self, pipeline_id: str, topic_id: UUID) -> Checkpoint:
         self.conn.execute("""
             INSERT INTO ops.consumer_checkpoint (pipeline_id, topic_id, partition, next_offset)

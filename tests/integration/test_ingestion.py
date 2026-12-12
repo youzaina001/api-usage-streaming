@@ -308,6 +308,9 @@ def test_offsets_need_not_be_contiguous(demo: Demo) -> None:
     with psycopg.connect(demo.dsn("usage_consumer", "usage-consumer-local")) as conn:
         rows = conn.execute('SELECT "offset", outcome FROM ops.delivery ORDER BY "offset"').fetchall()
         assert rows == [(0, "accepted"), (second_offset, "accepted")]
+    recent = demo.cli("status", "--recent", "2")
+    assert recent.returncode == 0, recent.stderr
+    assert recent.stdout.splitlines()[1:] == ["Offset 0  accepted", f"Offset {second_offset}  accepted"]
 
 
 def test_setup_rejects_missing_origin(demo: Demo) -> None:
