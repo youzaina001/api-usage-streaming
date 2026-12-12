@@ -188,10 +188,10 @@ def _require_checkpoint(storage: Storage, pipeline_id: str) -> Checkpoint:
     return checkpoint
 
 
-def status(source: KafkaPartition, storage: Storage, pipeline_id: str) -> tuple[int, int]:
+def status(source: KafkaPartition, storage: Storage, pipeline_id: str) -> tuple[Checkpoint, int]:
     checkpoint = _require_checkpoint(storage, pipeline_id)
     high = source.check(checkpoint.topic_id, checkpoint.next_offset)
-    return checkpoint.next_offset, high
+    return checkpoint, high
 
 
 def consume(

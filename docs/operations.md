@@ -4,7 +4,35 @@ Recovery rules, reruns, dated backfill, and rebuilds for the pipeline. Commands 
 
 ## Rerun the fixture
 
-The first run has six deliveries: three accepted, one duplicate, one conflict, and one invalid. Running consume again reaches the same offset and leaves the views unchanged. Running the publisher again appends six deliveries and preserves the usage totals. Before publishing, `publish-fixture` checks that the topic exists with the expected configuration and exits 3 otherwise. If publication is uncertain, it exits 5 and reports the confirmed lower bound; rerun the whole fixture, or rebuild into a new topic and database if a conflicting row may have been published, because the first valid delivery for an event ID wins and a rerun cannot replace it.
+Compare `usage-stream status --recent 6` with the [six inputs](../src/usage_stream/fixtures/deliveries.json). Offsets 0 and 1 are new requests. At offset 2, 13:00 at UTC+01:00 is the same instant as 12:00 UTC, so the event is a duplicate. At offset 3 the same ID carries 11 input tokens instead of 10, a conflict. Offset 4 has a negative count. The first valid occurrence of that ID is offset 5, at 2026-11-21 23:30 UTC.
+
+| Action | Next offset | Accepted | Duplicate | Conflict | Invalid |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Publish once and consume | 6 | 3 | 1 | 1 | 1 |
+| Consume again without publishing | 6 | 3 | 1 | 1 | 1 |
+| Publish the same fixture again and consume | 12 | 3 | 5 | 2 | 2 |
+
+The daily usage totals stay the same. In the second copy, the three originally accepted IDs now exist, and the original duplicate is still a duplicate. The conflict and the invalid record keep their original classifications.
+
+Before publishing, `publish-fixture` checks the topic and its configuration. It exits 3 on a mismatch. When publication is uncertain, exit 5 reports a lower bound on confirmed deliveries. Rerun the whole fixture, or rebuild into a new topic and database if a conflicting row may have been published. A rerun cannot replace the first valid event for an ID.
+
+## Crash during the first batch
+
+The [recovery test](../tests/integration/test_recovery.py) stops a real consumer at either side of the first PostgreSQL commit. It uses two deliveries per batch. A second connection reads the saved state while processing is paused and again after the process is killed.
+
+| Stop point | Next offset | Delivery outcomes | Requests counted |
+| --- | ---: | ---: | ---: |
+| Before commit | 0 | 0 | 0 |
+| After commit | 2 | 2 | 2 |
+| After restart | 6 | 6 | 3 |
+
+Before the commit, the replacement worker reads offsets 0 and 1 again. After the commit, it starts at offset 2. Both runs converge to the same three requests. The six offsets are consecutive in this fixture. A Kafka transaction marker can leave a gap in other runs.
+
+With the [isolated integration stack](testing.md#verify) running, execute both cases from the repository root.
+
+```bash
+USAGE_TEST_INTEGRATION=1 uv run --locked pytest -q tests/integration/test_recovery.py -k test_seeded_run_converges
+```
 
 ## Source and recovery
 

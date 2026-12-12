@@ -29,11 +29,16 @@ On a fresh database, creates the topic when missing. It then checks the topic co
 
 ```bash
 uv run --locked usage-stream status
+uv run --locked usage-stream status --recent 6
 ```
 
 Reports the saved PostgreSQL next offset, the Kafka high watermark for partition 0, and their difference in offsets. For example, publishing the fixture immediately after setup produces `Next offset 0, high watermark 6, lag 6`. The two offsets are sampled in separate reads, so lag can change during active production or consumption.
 
-The command uses the same topic identity and offset bounds checks as `consume`. It exits 3 if the checkpoint is missing or the topic fails those checks. It only reads the checkpoint and Kafka metadata.
+The command uses the same topic identity and offset bounds checks as `consume`. It exits 3 if the checkpoint is missing or the topic fails those checks. With no options it reads the checkpoint and Kafka metadata only.
+
+`--recent N` adds up to N delivery outcomes in ascending offset order. N must be between 1 and 100. Each line shows the offset, outcome and any reason code. Only recorded outcomes for the checked topic ID and partition below the sampled next offset are eligible. A concurrent commit cannot add rows beyond that point to this read. Gaps in offsets do not count towards N. An empty result prints `No deliveries recorded.` No payloads or event identifiers are printed, and the command never advances the checkpoint.
+
+See the [six delivery example](../README.md#run-the-local-demo) and [rerun totals](operations.md#rerun-the-fixture).
 
 ## publish-fixture
 

@@ -49,7 +49,11 @@ def main() -> int:
     ))
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("setup")
-    commands.add_parser("status")
+    status_args = commands.add_parser("status")
+    status_args.add_argument(
+        "--recent", type=int, metavar="N",
+        help="show the last N committed delivery outcomes and reason codes (1 to 100)",
+    )
     commands.add_parser("publish-fixture")
     backfill_args = commands.add_parser("backfill")
     backfill_args.add_argument("--file", type=Path, required=True)
@@ -59,6 +63,8 @@ def main() -> int:
     consume_args.add_argument("--timeout-seconds", type=float)
     consume_args.add_argument("--batch-size", type=int, default=100)
     args = parser.parse_args()
+    if args.command == "status" and args.recent is not None and not 1 <= args.recent <= 100:
+        parser.error("--recent must be between 1 and 100")
     if args.command == "consume":
         if not 1 <= args.batch_size <= 1000:
             parser.error("--batch-size must be between 1 and 1000")
@@ -110,8 +116,16 @@ def main() -> int:
                     next_offset = setup(source, storage, args.pipeline).next_offset
                     result = f"Next offset {next_offset}"
                 elif args.command == "status":
-                    next_offset, high = status(source, storage, args.pipeline)
+                    checkpoint, high = status(source, storage, args.pipeline)
+                    next_offset = checkpoint.next_offset
                     result = f"Next offset {next_offset}, high watermark {high}, lag {high - next_offset}"
+                    if args.recent is not None:
+                        rows = storage.recent_deliveries(checkpoint, args.recent)
+                        lines = [
+                            f"Offset {offset}  {outcome}" + (f"  {reason}" if reason else "")
+                            for offset, outcome, reason in rows
+                        ]
+                        result += "\n" + ("\n".join(lines) or "No deliveries recorded.")
                 else:
                     next_offset = consume(
                         source, storage, args.pipeline, args.batch_size,

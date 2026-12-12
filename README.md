@@ -2,9 +2,9 @@
 
 How do you restart a consumer without counting the same API call twice? I store the accepted events, the outcome of every delivery and the next Kafka offset in one PostgreSQL transaction. The database is the checkpoint for a single Kafka partition.
 
-[See the six deliveries](https://youzaina.fr/#run-streaming) · [Inspect the synthetic fixture](src/usage_stream/fixtures/deliveries.json) · [Read the recovery tests](tests/integration/test_recovery.py)
+[See the six deliveries](https://youzaina.fr/#run-streaming) · [Inspect the synthetic fixture](src/usage_stream/fixtures/deliveries.json) · [Compare both crash points](docs/operations.md#crash-during-the-first-batch)
 
-**Expected first run** · 3 accepted, 1 duplicate, 1 conflict, 1 invalid. The next offset is 6. Offset 2 repeats the first event in a different time zone. Offset 3 changes its token count. Offset 4 has a negative count, so its valid replacement at offset 5 can still be accepted.
+**Expected first run** · 3 accepted, 1 duplicate, 1 conflict, 1 invalid. The next offset is 6. The first valid delivery for an ID determines usage. The other deliveries still need a recorded outcome so that a restart can skip them safely.
 
 | Measured on one machine | Result |
 | --- | ---: |
@@ -24,11 +24,26 @@ docker compose --env-file /dev/null -p api-usage-demo up -d --wait
 uv run --locked usage-stream setup
 uv run --locked usage-stream publish-fixture
 uv run --locked usage-stream consume --until-high-watermark --timeout-seconds 30
+uv run --locked usage-stream status --recent 6
 ```
 
 Kafka can take a moment to accept requests after the container starts. If setup reports a broker error during startup, rerun setup once Kafka is ready. Setup preserves a matching checkpoint when run again.
 
-Query both views as the reporting login:
+On a fresh topic, the last command shows exactly which deliveries reached PostgreSQL.
+
+```text
+Next offset 6, high watermark 6, lag 0
+Offset 0  accepted
+Offset 1  accepted
+Offset 2  duplicate
+Offset 3  conflict  changed_event
+Offset 4  invalid  invalid_tokens
+Offset 5  accepted
+```
+
+Offset 2 represents the same instant as offset 0. Offset 3 changes the input tokens from 10 to 11, so the first value still counts. Offset 4 cannot reserve the event ID with a negative input count. Offset 5 supplies a valid count and belongs to the previous UTC day.
+
+Query both views as the reporting login.
 
 ```bash
 docker compose --env-file /dev/null -p api-usage-demo exec -T \
